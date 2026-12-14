@@ -3,6 +3,7 @@
 > Fetch a web page, ask a free-tier LLM to pull out typed JSON, and run the whole thing on a schedule.
 
 [![Daily Scrape](https://github.com/zcj-dev/free-api-scraper/actions/workflows/scrape.yml/badge.svg)](https://github.com/zcj-dev/free-api-scraper/actions/workflows/scrape.yml)
+[![CI](https://github.com/zcj-dev/free-api-scraper/actions/workflows/ci.yml/badge.svg)](https://github.com/zcj-dev/free-api-scraper/actions/workflows/ci.yml)
 ![python](https://img.shields.io/badge/python-3.10%2B-blue)
 
 ## Why
@@ -61,6 +62,26 @@ free_llm.py                   # multi-provider pool + fallback, keys read from e
 Split into two layers instead of one file on purpose: `free_llm` is a reusable piece other
 projects import, `scraper` is a one-off orchestration. They change at different rates — swapping
 a provider should not touch the fetch logic.
+
+## Scheduled run
+
+The `Daily Scrape` workflow (02:00 UTC) resolves its target in this order:
+
+1. repo Variables `SCRAPE_URL` / `SCRAPE_INSTRUCTION` (Settings → Secrets and variables → Actions), if set
+2. otherwise `config/defaults.json`
+
+It needs at least one LLM key (`GROQ_API_KEY` or `GEMINI_API_KEY`). If neither is configured the run
+is skipped with a notice instead of failing — so the badge stays green and the log tells you what to add.
+
+## Tests
+
+```bash
+pip install -r requirements.txt       # test deps come from the runtime deps
+python -m unittest discover -s tests -p "test_*.py" -v
+```
+
+Offline only: `extract_text` cleaning/capping and the `chat()` provider-fallback order (with a monkeypatched
+`_openai_chat`). Tests skip themselves when `requests` / `bs4` / `openai` are not installed.
 
 ## Design notes
 

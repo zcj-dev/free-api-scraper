@@ -32,24 +32,56 @@ jobs:
         working-directory: src
         run: pip install -r requirements.txt
 
-      - name: Scrape
+      - name: Resolve target
+        id: target
         working-directory: src
         env:
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           SCRAPE_URL: ${{ vars.SCRAPE_URL }}
           SCRAPE_INSTRUCTION: ${{ vars.SCRAPE_INSTRUCTION }}
         run: |
           set -euo pipefail
-          if [ -z "${SCRAPE_URL:-}" ]; then
-            echo "::error::SCRAPE_URL variable is not set"; exit 1
+          # Repo Variables win; otherwise fall back to config/defaults.json
+          URL="$(python -c "import os;print(os.environ.get('SCRAPE_URL',''))")"
+          if [ -z "$URL" ]; then
+            URL="$(python -c "import json;print(json.load(open('config/defaults.json'))['url'])")"
+            echo "::notice::SCRAPE_URL variable is not set — using config/defaults.json ($URL)"
           fi
+          INSTRUCTION="$(python -c "import os;print(os.environ.get('SCRAPE_INSTRUCTION',''))")"
+          if [ -z "$INSTRUCTION" ]; then
+            INSTRUCTION="$(python -c "import json;print(json.load(open('config/defaults.json'))['instruction'])")"
+          fi
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          echo "instruction=$INSTRUCTION" >> "$GITHUB_OUTPUT"
+
+      - name: Check API key
+        id: key
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GROQ_API_KEY:-}" ] && [ -z "${GEMINI_API_KEY:-}" ]; then
+            echo "::notice::No LLM key configured (GROQ_API_KEY / GEMINI_API_KEY) — skipping this run instead of failing. Add one in Settings -> Secrets and variables -> Actions."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Scrape
+        if: steps.key.outputs.present == 'true'
+        working-directory: src
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          set -euo pipefail
           mkdir -p output
-          python scraper.py "$SCRAPE_URL" \
-            --instruction "${SCRAPE_INSTRUCTION:-提取页面的标题与主要内容}" \
+          python scraper.py "${{ steps.target.outputs.url }}" \
+            --instruction "${{ steps.target.outputs.instruction }}" \
             --out "output/$(date -u +%F).json"
 
       - name: Publish to data branch
+        if: steps.key.outputs.present == 'true'
         working-directory: src
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

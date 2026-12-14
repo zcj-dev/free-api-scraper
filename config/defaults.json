@@ -1,0 +1,5 @@
+{
+  "_comment": "Defaults used by the scheduled workflow when repo Variables SCRAPE_URL / SCRAPE_INSTRUCTION are not set. Edit freely, or override them in Settings -> Secrets and variables -> Actions -> Variables.",
+  "url": "https://news.ycombinator.com/",
+  "instruction": "提取首页前 5 条新闻的标题、链接与分数，输出 JSON 数组。"
+}
