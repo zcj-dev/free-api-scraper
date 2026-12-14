@@ -2,44 +2,85 @@ name: Daily Scrape
 
 on:
   schedule:
-    # 每天 UTC 02:00（北京时间 10:00）自动跑一次，可自行改 cron
-    - cron: "0 2 * * *"
-  workflow_dispatch: {}   # 允许在 GitHub 网页上手动点 Run
+    - cron: '0 2 * * *'      # UTC 02:00 = Asia/Shanghai 10:00
+  workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: daily-scrape
+  cancel-in-progress: false
+
 jobs:
   scrape:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          path: src
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: src/requirements.txt
 
       - name: Install dependencies
+        working-directory: src
         run: pip install -r requirements.txt
 
-      - name: Run scraper
+      - name: Scrape
+        working-directory: src
         env:
-          # 在仓库 Settings → Secrets and variables → Actions 里配这些密钥
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           SCRAPE_URL: ${{ vars.SCRAPE_URL }}
           SCRAPE_INSTRUCTION: ${{ vars.SCRAPE_INSTRUCTION }}
         run: |
+          set -euo pipefail
+          if [ -z "${SCRAPE_URL:-}" ]; then
+            echo "::error::SCRAPE_URL variable is not set"; exit 1
+          fi
           mkdir -p output
           python scraper.py "$SCRAPE_URL" \
-            --instruction "$SCRAPE_INSTRUCTION" \
-            --out output/result.json
-          cat output/result.json
+            --instruction "${SCRAPE_INSTRUCTION:-提取页面的标题与主要内容}" \
+            --out "output/$(date -u +%F).json"
 
-      - name: Commit result back
+      - name: Publish to data branch
+        working-directory: src
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add output/result.json
-          git diff --cached --quiet || git commit -m "chore: update scraped data $(date -u +%Y-%m-%d)"
-          git push
+          set -euo pipefail
+          AUTH_URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          rm -rf ../data
+          if git clone --quiet --depth 1 --branch data "$AUTH_URL" ../data 2>/dev/null; then
+            echo "data branch exists"
+          else
+            mkdir -p ../data
+            git -C ../data init -q
+            git -C ../data checkout -q -b data
+            git -C ../data remote add origin "$AUTH_URL"
+          fi
+          cp -f output/* ../data/ 2>/dev/null || true
+          cd ../data
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --staged --quiet; then
+            echo "no change"; exit 0
+          fi
+          git commit -q -m "chore(data): scrape $(date -u +%F)"
+          git push -q origin HEAD:data
+
+      - name: Upload artifact (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scrape-${{ github.run_number }}
+          path: src/output/
+          retention-days: 30
+          if-no-files-found: warn
