@@ -4,6 +4,7 @@
 
 [![Daily Scrape](https://github.com/zcj-dev/free-api-scraper/actions/workflows/scrape.yml/badge.svg)](https://github.com/zcj-dev/free-api-scraper/actions/workflows/scrape.yml)
 [![CI](https://github.com/zcj-dev/free-api-scraper/actions/workflows/ci.yml/badge.svg)](https://github.com/zcj-dev/free-api-scraper/actions/workflows/ci.yml)
+[![Secret Scan](https://github.com/zcj-dev/free-api-scraper/actions/workflows/secret-scan.yml/badge.svg)](https://github.com/zcj-dev/free-api-scraper/actions/workflows/secret-scan.yml)
 ![python](https://img.shields.io/badge/python-3.10%2B-blue)
 
 ## Why
